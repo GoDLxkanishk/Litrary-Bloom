@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import secrets
+import re
 from datetime import date, datetime, timedelta
 from functools import wraps
 
@@ -21,6 +22,23 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-only-change-this-wo
 app.config["DATABASE"] = DATABASE
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+
+def is_valid_gmail(email):
+    """Return True only for a syntactically valid @gmail.com address."""
+    if not email or len(email) > 254 or email.count("@") != 1:
+        return False
+
+    local_part, domain = email.rsplit("@", 1)
+    if domain.lower() != "gmail.com" or not local_part or len(local_part) > 64:
+        return False
+
+    # Gmail usernames use letters, numbers and periods; periods cannot
+    # appear at the beginning/end or consecutively.
+    if ".." in local_part or local_part.startswith(".") or local_part.endswith("."):
+        return False
+
+    return re.fullmatch(r"[a-z0-9.]+", local_part, flags=re.IGNORECASE) is not None
 
 
 def get_db():
@@ -463,8 +481,8 @@ def register():
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
         confirm = request.form.get("confirm_password", "")
-        if not name or len(name) > 80 or not email or "@" not in email:
-            flash("Please enter a valid name and email address.", "error")
+        if not name or len(name) > 80 or not is_valid_gmail(email):
+            flash("Please enter a valid Gmail address ending in @gmail.com.", "error")
         elif len(password) < 8:
             flash("Password must contain at least 8 characters.", "error")
         elif password != confirm:
@@ -490,6 +508,10 @@ def login():
         validate_csrf()
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
+        if not is_valid_gmail(email):
+            flash("Please use a valid Gmail address ending in @gmail.com.", "error")
+            return render_template("login.html")
+
         user = get_db().execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
         if user and check_password_hash(user["password_hash"], password):
             session.clear()
